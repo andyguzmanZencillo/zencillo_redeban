@@ -18,6 +18,10 @@ abstract class ZencilloRedebanPlatform extends PlatformInterface {
     _instance = instance;
   }
 
+  /// Stream of textual diagnostic events emitted by the native plugin.
+  /// The stream is intentionally separate from the transaction result.
+  Stream<String> get diagnostics => const Stream<String>.empty();
+
   Future<String?> getPlatformVersion() {
     throw UnimplementedError('platformVersion() has not been implemented.');
   }

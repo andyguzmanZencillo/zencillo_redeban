@@ -13,6 +13,15 @@ class MethodChannelZencilloRedeban extends ZencilloRedebanPlatform {
   @visibleForTesting
   final methodChannel = const MethodChannel('zencillo_redeban');
 
+  static const EventChannel _diagnosticChannel =
+      EventChannel('zencillo_redeban/events');
+
+  @override
+  Stream<String> get diagnostics => _diagnosticChannel
+      .receiveBroadcastStream()
+      .where((event) => event is String)
+      .cast<String>();
+
   @override
   Future<String?> getPlatformVersion() async {
     final version =

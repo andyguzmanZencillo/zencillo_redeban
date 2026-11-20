@@ -6,6 +6,10 @@ import 'models/redeban_response.dart';
 import 'zencillo_redeban_platform_interface.dart';
 
 class ZencilloRedeban {
+  /// Text events from the native Redeban integration, independent of payment results.
+  static Stream<String> get diagnostics =>
+      ZencilloRedebanPlatform.instance.diagnostics;
+
   Future<String?> getPlatformVersion() {
     return ZencilloRedebanPlatform.instance.getPlatformVersion();
   }

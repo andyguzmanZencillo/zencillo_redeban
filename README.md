@@ -68,6 +68,8 @@ Flujo: aplicación Flutter → API Dart → interfaz de plataforma → `MethodCh
 
 ## 7. Documentación ampliada
 
+- El EventChannel `ZencilloRedeban.diagnostics` está preparado para diagnóstico textual. Aún no tiene emisor conectado; no recibe progreso ni respuestas hasta definir el punto nativo de publicación.
+
 - [Contrato, parámetros, errores y limitaciones](docs/integraciones/redeban.md).
 - [Manual Redeban v6 conservado](docs/Entradas-Salidas-Integracion%20App%20Comercios%20v6.pdf).
 - [Historial de cambios](CHANGELOG.md).

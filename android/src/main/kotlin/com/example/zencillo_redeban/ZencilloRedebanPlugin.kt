@@ -10,6 +10,7 @@ import androidx.annotation.NonNull
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler
@@ -25,12 +26,15 @@ class ZencilloRedebanPlugin :
     PluginRegistry.ActivityResultListener {
 
     private lateinit var channel: MethodChannel
+    private lateinit var diagnosticChannel: EventChannel
+    private var diagnosticEventSink: EventChannel.EventSink? = null
     private lateinit var context: Context
     private var activity: Activity? = null
     private var pendingResult: Result? = null
 
     companion object {
         private const val CHANNEL_NAME = "zencillo_redeban"
+        private const val DIAGNOSTIC_CHANNEL_NAME = "zencillo_redeban/events"
 
         private const val CHANNEL_REDEBAN = 1001
         private const val CHANNEL_REDEBAN_ANULACION = 10011
@@ -46,10 +50,25 @@ class ZencilloRedebanPlugin :
         context = flutterPluginBinding.applicationContext
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, CHANNEL_NAME)
         channel.setMethodCallHandler(this)
+        diagnosticChannel = EventChannel(
+            flutterPluginBinding.binaryMessenger,
+            DIAGNOSTIC_CHANNEL_NAME
+        )
+        diagnosticChannel.setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                diagnosticEventSink = events
+            }
+
+            override fun onCancel(arguments: Any?) {
+                diagnosticEventSink = null
+            }
+        })
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        diagnosticChannel.setStreamHandler(null)
+        diagnosticEventSink = null
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -68,6 +87,12 @@ class ZencilloRedebanPlugin :
 
     override fun onDetachedFromActivity() {
         activity = null
+    }
+
+    // Prepared for a future Redeban callback source. Do not emit raw payment
+    // payloads here; the source and a safe message format must be agreed first.
+    private fun emitDiagnostic(message: String) {
+        diagnosticEventSink?.success(message)
     }
 
     override fun onMethodCall(call: MethodCall, result: Result) {

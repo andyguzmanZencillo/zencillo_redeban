@@ -55,6 +55,10 @@ Dart normaliza heurísticamente el texto, decodifica un objeto JSON y construye 
 
 Android devuelve `NO_ACTIVITY` si falta Activity. Mantiene un único `pendingResult`, no implementa timeout ni comprueba `resultCode` al procesar el retorno. Las excepciones al lanzar la app externa no tienen manejo específico en los métodos de lanzamiento. No superponer solicitudes. La verificación previa de instalación está comentada en compra y anulación.
 
+### Stream diagnóstico preparado
+
+La API pública `ZencilloRedeban.diagnostics` expone un `Stream<String>` transportado por el EventChannel independiente `zencillo_redeban/events`. Android registra el listener y conserva el `EventSink` mientras Flutter escucha. **Todavía no se emite ningún evento**: el origen de mensajes se definirá en otro cambio. El resultado del pago sigue viajando exclusivamente por el MethodChannel actual. El emisor futuro no debe publicar tramas crudas ni datos de tarjeta; debe usar un formato diagnóstico saneado.
+
 ## Plataformas
 
 `getPlatformVersion` existe en Android e iOS. Android maneja también `isInstalled` nativamente; la API pública Dart no lo expone. iOS devuelve `FlutterMethodNotImplemented` para pagos/anulaciones: su registro en pubspec no acredita soporte de estas operaciones.
