@@ -18,7 +18,7 @@ abstract class ZencilloRedebanPlatform extends PlatformInterface {
     _instance = instance;
   }
 
-  /// Stream of textual diagnostic events emitted by the native plugin.
+  /// Stream of native and Dart processing diagnostics, relayed by Android.
   /// The stream is intentionally separate from the transaction result.
   Stream<String> get diagnostics => const Stream<String>.empty();
 

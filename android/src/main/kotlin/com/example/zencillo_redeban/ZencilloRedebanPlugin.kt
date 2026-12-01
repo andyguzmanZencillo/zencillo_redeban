@@ -89,14 +89,22 @@ class ZencilloRedebanPlugin :
         activity = null
     }
 
-    // Prepared for a future Redeban callback source. Do not emit raw payment
-    // payloads here; the source and a safe message format must be agreed first.
+    // Diagnostics contain metadata only, never raw payment payloads.
     private fun emitDiagnostic(message: String) {
-        diagnosticEventSink?.success(message)
+        Log.d("RedebanDiagnostics", message)
+        try {
+            diagnosticEventSink?.success(message)
+        } catch (_: Exception) {
+            // A logging consumer must not interrupt a transaction.
+        }
     }
 
     override fun onMethodCall(call: MethodCall, result: Result) {
         when (call.method) {
+            "logDiagnostic" -> {
+                call.arguments?.let { if (it is String) emitDiagnostic(it) }
+                result.success(null)
+            }
             "getPlatformVersion" -> {
                 result.success("Android ${android.os.Build.VERSION.RELEASE}")
             }
@@ -122,6 +130,7 @@ class ZencilloRedebanPlugin :
                 val taxInt = tax.toDoubleOrNull()?.toInt()
 
                 if (amountInt == null || taxInt == null) {
+                    emitDiagnostic("source=android event=invalid_amount operation=compra")
                     result.error(
                         "INVALID_AMOUNT",
                         "Monto o impuesto inválido.",
@@ -175,10 +184,10 @@ class ZencilloRedebanPlugin :
             CHANNEL_REDEBAN -> {
                 try {
                     val output = data?.getStringExtra("data_output") ?: ""
-                    Log.e("OUTPUT", output)
+                    emitDiagnostic("source=android event=intent_received operation=compra resultCode=$resultCode hasIntent=${data != null} length=${output.length}")
                     pendingResult?.success(output)
                 } catch (e: Exception) {
-                    Log.e("ERROR", "Error al procesar el pago: ${e.message}", e)
+                    emitDiagnostic("source=android event=intent_processing_error operation=compra")
                     pendingResult?.error("FAILED", "Error: ${e.message}", null)
                 }
             }
@@ -186,10 +195,10 @@ class ZencilloRedebanPlugin :
             CHANNEL_REDEBAN_ANULACION -> {
                 try {
                     val output = data?.getStringExtra("data_output") ?: ""
-                    Log.e("OUTPUT_ANULACION_REDEBAN", output)
+                    emitDiagnostic("source=android event=intent_received operation=anulacion resultCode=$resultCode hasIntent=${data != null} length=${output.length}")
                     pendingResult?.success(output)
                 } catch (e: Exception) {
-                    Log.e("ERROR", "Error al procesar la anulación: ${e.message}", e)
+                    emitDiagnostic("source=android event=intent_processing_error operation=anulacion")
                     pendingResult?.error("FAILED", "Error: ${e.message}", null)
                 }
             }
@@ -212,6 +221,7 @@ class ZencilloRedebanPlugin :
         val currentActivity = activity
 
         if (currentActivity == null) {
+            emitDiagnostic("source=android event=no_activity operation=compra")
             pendingResult?.error("NO_ACTIVITY", "No hay Activity disponible.", null)
             pendingResult = null
             return
@@ -243,7 +253,7 @@ class ZencilloRedebanPlugin :
             REDEBAN_ACTIVITY
         )
 
-        Log.d("ZencilloRedebanPlugin", "Formatted Amount: $json")
+        emitDiagnostic("source=android event=intent_sending operation=compra")
 
         val sendIntent = Intent(Intent.ACTION_SEND)
         sendIntent.component = component
@@ -260,6 +270,7 @@ class ZencilloRedebanPlugin :
         val currentActivity = activity
 
         if (currentActivity == null) {
+            emitDiagnostic("source=android event=no_activity operation=anulacion")
             pendingResult?.error("NO_ACTIVITY", "No hay Activity disponible.", null)
             pendingResult = null
             return
@@ -281,7 +292,7 @@ class ZencilloRedebanPlugin :
             REDEBAN_ACTIVITY
         )
 
-        Log.d("ZencilloRedebanPlugin", "Redeban Anulacion JSON: $json")
+        emitDiagnostic("source=android event=intent_sending operation=anulacion")
 
         val sendIntent = Intent(Intent.ACTION_SEND)
         sendIntent.component = component

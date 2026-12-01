@@ -7,7 +7,7 @@ Entrega la respuesta de la transacción o la convierte al modelo interno `FormaP
 Las compras envían `FlagConfirmacionValores` como cadena `"1"` para omitir la confirmación de los datos del monto.
 iOS está registrado como plataforma, pero solo implementa la consulta de versión del sistema.
 
-**Versión declarada:** 0.0.1; paquete privado (`publish_to: none`). **Estado del repositorio:** por confirmar con el equipo; sin evidencia de despliegue inspeccionada.
+**Versión declarada:** 0.0.2; paquete privado (`publish_to: none`). **Estado del repositorio:** por confirmar con el equipo; sin evidencia de despliegue inspeccionada.
 
 ## 2. Responsables y contactos
 
@@ -18,7 +18,7 @@ iOS está registrado como plataforma, pero solo implementa la consulta de versi�
 | Mantenedores | Por confirmar |
 | Responsable funcional | Por confirmar |
 | Equipo y canal de contacto | Por confirmar |
-| Fecha de revisión documental | 2026-11-03 |
+| Fecha de revisión documental | 2026-11-25 |
 
 ## 3. Productos y módulos relacionados
 
@@ -38,8 +38,8 @@ Los IDs RDB son identificadores de navegación, no requisitos ni backlog. Códig
 | RDB-001 | Compra | `redebanPay`: monto, impuestos y bases opcionales; flag fijo `"1"` para omitir confirmación | Zencillo / pagos | Estado no verificado | Por confirmar | [Compra](docs/integraciones/redeban.md#compra) |
 | RDB-002 | Detalle interno del pago | `redebanPayFull` y `redebanPayComplete`: compra y conversión a `FormaPagoDetalleModel` | Zencillo / ventas y turnos | Estado no verificado | Por confirmar | [Conversión](docs/integraciones/redeban.md#conversion) |
 | RDB-003 | Anulación | Solicitud por recibo y clave de supervisor | Zencillo / pagos | Estado no verificado | Por confirmar | [Anulación](docs/integraciones/redeban.md#anulacion) |
-| RDB-004 | Evaluación del resultado | Decodificación de respuesta y `Result`; solo código `00` aprobado | Zencillo / pagos | Estado no verificado | Por confirmar | [Respuestas](docs/integraciones/redeban.md#respuestas) |
-| RDB-005 | Diagnóstico de plataforma | Versión Android/iOS; consulta de instalación solo nativa Android | Zencillo / soporte | Estado no verificado | Por confirmar | [Plataformas](docs/integraciones/redeban.md#plataformas) |
+| RDB-004 | Evaluación del resultado | Decodificación y `Result`; `00` o código vacío con confirmación, recibo y sin mensaje de error | Zencillo / pagos | Estado no verificado | Por confirmar | [Respuestas](docs/integraciones/redeban.md#respuestas) |
+| RDB-005 | Diagnóstico de plataforma | Versión Android/iOS y stream de diagnóstico Android de recepción y clasificación | Zencillo / soporte | Estado no verificado | Por confirmar | [Plataformas](docs/integraciones/redeban.md#plataformas) |
 
 **Cobertura:** archivos Dart de `lib/`, implementaciones Android/iOS, manifiestos, dependencias, test Kotlin y documentación existente. No se verificaron consumidores, infraestructura, despliegues ni app externa. No se identificaron otras capacidades implementadas. Las operaciones adicionales del protocolo Redeban no se consideran soportadas por este plugin.
 
@@ -89,7 +89,7 @@ flutter pub get
 flutter analyze
 ```
 
-No se ejecutaron en esta normalización documental. No hay tests Dart, app de ejemplo ni Gradle wrapper versionado. El [test Kotlin](android/src/test/kotlin/com/example/zencillo_redeban/ZencilloRedebanPluginTest.kt) solo cubre versión Android; su comentario remite a `example/android/`, ruta ausente. Las pruebas nativas necesitan un entorno anfitrión; no hay receta autónoma validada aquí.
+Validación del cambio de respuestas (2026-11-25): `flutter test --no-pub` y `flutter analyze --no-pub`. Los [tests Dart](test/redeban_response_test.dart) cubren clasificación, diagnóstico y protección de datos. No hay app de ejemplo ni Gradle wrapper versionado. El [test Kotlin](android/src/test/kotlin/com/example/zencillo_redeban/ZencilloRedebanPluginTest.kt) solo cubre versión Android; su comentario remite a `example/android/`, ruta ausente. Las pruebas nativas necesitan un entorno anfitrión; no hay receta autónoma validada aquí.
 
 Pendiente en dispositivo y entorno autorizado: compra aprobada/rechazada/cancelada, ausencia de confirmación con el flag `"1"`, impuestos y anulación. No incluir claves de supervisor ni datos de tarjetas en ejemplos o evidencias.
 
@@ -97,13 +97,13 @@ Pendiente en dispositivo y entorno autorizado: compra aprobada/rechazada/cancela
 
 Librería privada integrada en la aplicación anfitriona, sin servidor propio. Consumidores, entornos, distribución y responsables de soporte: **por confirmar**. No se verificó uso productivo.
 
-Se requiere Activity activa y app Redeban instalada y configurada. Realizar operaciones secuenciales: solo hay una respuesta pendiente. Los logs Android actuales incluyen tramas de entrada/salida; limitar acceso y revisar su tratamiento en el consumidor, especialmente en anulaciones.
+Se requiere Activity activa y app Redeban instalada y configurada. Realizar operaciones secuenciales: solo hay una respuesta pendiente. Los diagnósticos de Android y Dart se envían a `ZencilloRedeban.diagnostics`; Capturador debe suscribirse antes de operar y persistir los eventos. Se registran código, estados, motivos y presencia/tipos de campos, sin valores de tarjetas, claves ni tramas completas. Ver [contrato de diagnóstico](docs/integraciones/redeban.md#diagnosticos).
 
 El rollback requiere revertir la referencia del plugin en el consumidor y reconstruir su aplicación según su procedimiento. Revertir código no revierte transacciones financieras. Procedimiento específico y monitoreo centralizado: por confirmar.
 
 ## 10. Evolución y mantenimiento
 
-**Última revisión:** 2026-11-03. **Responsable permanente:** pendiente de asignar.
+**Última revisión:** 2026-11-25. **Responsable permanente:** pendiente de asignar.
 
 - Cambio `661b308`: flag de compra fijo como cadena `"1"`, sin parámetro público para modificarlo. Ver [CHANGELOG](CHANGELOG.md).
 - Limitaciones: sin pagos iOS, sin evidencia de prueba en datáfono, sin control de concurrencia ni timeout, sin verificación activa de instalación antes del intent.
@@ -115,3 +115,5 @@ El rollback requiere revertir la referencia del plugin en el consumidor y recons
 Normalización autorizada en este chat el 2026-11-03. README previo conservado mediante copia verificada; detalle añadido según código inspeccionado. No había continuidad previa ni controles SDD identificados en el alcance inspeccionado; no se adoptó toolkit.
 
 Verificación: enlaces relativos, anclas y alcance del diff. Sin ejecución del aplicativo, tests funcionales o despliegues. Siguiente paso: revisión técnica y funcional por los responsables para completar pendientes. Esta documentación no acredita aceptación humana ni prueba del dispositivo.
+
+Actualización 2026-11-25: clasificación de respuestas y conexión del stream de diagnóstico. Se mantiene la API `Result`: cancelada, pendiente, error de comunicación e indeterminada retornan `Err`, sin convertirlos en efectivo. La regla local para código vacío está pendiente de validación con Redeban; no es un requisito explícito del manual. Pendiente validar integración Android en datáfono y persistencia desde Capturador.

@@ -1,6 +1,8 @@
 ## Sin publicar
 
-* Se prepara un EventChannel `zencillo_redeban/events` y una API Dart `ZencilloRedeban.diagnostics` para eventos de texto independientes del resultado del pago. No se conecta aún a `data_output` ni a otro emisor; el contrato de mensajes y origen queda pendiente.
+* Se conecta `ZencilloRedeban.diagnostics` a la recepción de intents y al procesamiento Dart. Incluye estados, códigos, motivos y estructura de campos sin valores sensibles. Capturador debe persistir el stream; no hay archivo de logs ni reproducción de eventos pasados.
+* Se acepta código de respuesta vacío/ausente únicamente con confirmación y recibo, sin mensaje de error (protección local pendiente de validar con Redeban). Se distinguen cancelación, pendiente, comunicación e indeterminada; se conserva la API `Result`.
+* Se decodifica primero el JSON original para evitar alterar valores válidos con la normalización. Se agregan pruebas de clasificación y diagnósticos.
 
 * Las solicitudes de compra en Android (`TipoTransaccion: "1"`) envían
   `"FlagConfirmacionValores": "1"` dentro de `properties` para omitir la

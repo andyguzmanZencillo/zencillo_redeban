@@ -1,6 +1,6 @@
 # Integración Android con Redeban
 
-Revisión: 2026-11-03. Describe código presente, sin certificar pruebas en dispositivo.
+Revisión: 2026-11-25. Describe código presente, sin certificar pruebas en dispositivo.
 
 ## Compra
 
@@ -51,7 +51,22 @@ Android usa `Intent.ACTION_SEND` con componente explícito:
 - Extras de entrada: `data_input` (JSON) y `package` (paquete anfitrión).
 - Retorno: `data_output`. Códigos locales de solicitud: 1001 compra, 10011 anulación.
 
-Dart normaliza heurísticamente el texto, decodifica un objeto JSON y construye [RedebanResponse](../../lib/models/redeban_response.dart). Solo `Codigo_respuesta` igual a `00` tras quitar espacios produce `Ok`. Los demás casos producen `Err`, usando `Mensaje_error` si existe, el código de rechazo o mensaje genérico. Respuesta vacía o inválida también produce error. La normalización no garantiza aceptar toda variante externa.
+Dart intenta decodificar el JSON original; solo usa la normalización heurística si falla. Construye [RedebanResponse](../../lib/models/redeban_response.dart) y clasifica el resultado:
+
+| Código / respuesta | Estado | Resultado público |
+|---|---|---|
+| `00` (quitando espacios) | Aprobada | `Ok` |
+| Vacío o ausente, con confirmación y recibo no vacíos, sin mensaje de error | Aprobada por regla local | `Ok` |
+| Vacío sin esos datos o con mensaje de error | Indeterminada | `Err` |
+| `86` | Cancelada | `Err` |
+| `B1` | Pendiente | `Err` |
+| W1, W2, W4, W5, W6, W7, W8 | Error de comunicación | `Err` |
+| Otros códigos, incluido W3 (declinada) | Rechazada | `Err` |
+| Respuesta ausente, JSON inválido, estructura inválida o error al procesar | Indeterminada | `Err` |
+
+Los códigos se normalizan a mayúsculas. Se conserva la aprobación existente por `00`. Para código vacío se exige `Numero_confirmacion` y `Numero_recibo`, sin `Mensaje_error`: es una protección local autorizada para este cambio, no una condición obligatoria o suficiente definida por el manual. Requiere validación con Redeban. La regla aplica a compra y anulación; tampoco equivale a conciliación contra el servidor.
+
+El consumidor sigue recibiendo `Result<RedebanResponse, String>`. Los estados detallados se incluyen en diagnósticos y los errores tienen mensajes específicos. Capturador debe evitar convertir un `Err` en efectivo o asumir que pendiente/indeterminada equivale a rechazo definitivo.
 
 Android devuelve `NO_ACTIVITY` si falta Activity. Mantiene un único `pendingResult`, no implementa timeout ni comprueba `resultCode` al procesar el retorno. Las excepciones al lanzar la app externa no tienen manejo específico en los métodos de lanzamiento. No superponer solicitudes. La verificación previa de instalación está comentada en compra y anulación.
 
@@ -67,4 +82,25 @@ La API pública `ZencilloRedeban.diagnostics` expone un `Stream<String>` transpo
 
 Fuentes: [API Dart](../../lib/zencillo_redeban.dart), [canal](../../lib/zencillo_redeban_method_channel.dart), [Kotlin](../../android/src/main/kotlin/com/example/zencillo_redeban/ZencilloRedebanPlugin.kt), [Swift](../../ios/Classes/ZencilloRedebanPlugin.swift), manual v7 aportado por el usuario (no incorporado al repositorio). Se conserva el [manual v6](../Entradas-Salidas-Integracion%20App%20Comercios%20v6.pdf) como antecedente.
 
-Pendiente en entorno autorizado: comprobar flag y ausencia de confirmación, aprobación/rechazo/cancelación, impuestos/bases, anulación y recuperación sin retorno. El test Kotlin existente solo consulta versión. No se ejecutaron transacciones, builds ni tests al redactar este documento.
+Verificación automatizada: tests Dart de compras/anulaciones aprobadas con `00` y vacío, datos incompletos, códigos de rechazo/cancelación/pendiente/comunicación, conservación del JSON válido, ausencia de valores sensibles y tolerancia a fallo del logger. También se prueba el stream con dos suscriptores sobre una sola suscripción nativa simulada.
+
+Pendiente en entorno autorizado: validación Android y datáfono, aprobación/rechazo/cancelación, impuestos/bases, anulación y recuperación sin retorno. No se ejecutaron transacciones ni builds Android en este cambio.
+
+## Diagnosticos
+
+Se utiliza el stream existente `ZencilloRedeban.diagnostics`, canal `zencillo_redeban/events`. Suscribirse antes de iniciar la operación y cancelar la suscripción al terminar el ciclo de vida del consumidor. Capturador es responsable de persistir los mensajes: el plugin no crea archivos y los eventos sin suscriptor no se reproducen después.
+
+- Android emite metadatos de envío/retorno del intent (operación, `resultCode`, presencia de intent y longitud de salida), falta de Activity y errores de procesamiento. También escribe estos diagnósticos en Logcat bajo `RedebanDiagnostics`.
+- Dart envía mensajes JSON mediante `logDiagnostic` al mismo puente nativo: inicio, recepción, normalización, inventario de campos con tipo/presencia, errores de plataforma y clasificación final. Incluye timestamp UTC, operación, código, estado, motivo y presencia de confirmación/recibo/error.
+- Se conserva la estructura de campos, sin emitir sus valores: no se transmiten JSON crudos, credenciales, números de tarjeta, recibos ni autorizaciones. Los códigos con formato no válido se ocultan. El mensaje de error externo tampoco se incluye en diagnósticos.
+- Un error del transporte de logs no cambia el resultado del pago. Android `resultCode` se registra como diagnóstico, no se interpreta como aprobación financiera.
+
+```dart
+final subscription = ZencilloRedeban.diagnostics.listen((message) {
+  // Persistir message con el logger de Capturador.
+});
+// Ejecutar compra/anulación usando la API del plugin.
+// Al destruir el consumidor: await subscription.cancel();
+```
+
+El stream no está implementado nativamente en iOS; esta integración de pagos y diagnósticos corresponde a Android.

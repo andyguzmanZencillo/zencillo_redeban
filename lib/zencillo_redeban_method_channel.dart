@@ -1,5 +1,5 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -16,11 +16,28 @@ class MethodChannelZencilloRedeban extends ZencilloRedebanPlatform {
   static const EventChannel _diagnosticChannel =
       EventChannel('zencillo_redeban/events');
 
-  @override
-  Stream<String> get diagnostics => _diagnosticChannel
+  late final Stream<String> _diagnostics = _diagnosticChannel
       .receiveBroadcastStream()
       .where((event) => event is String)
       .cast<String>();
+
+  @override
+  Stream<String> get diagnostics => _diagnostics;
+
+  void _diagnostic(String event, String operation,
+      [Map<String, dynamic> details = const {}]) {
+    final message = jsonEncode({
+      'source': 'dart',
+      'timestamp': DateTime.now().toUtc().toIso8601String(),
+      'event': event,
+      'operation': operation,
+      ...details,
+    });
+    // Logging must never change or delay a payment result.
+    unawaited(methodChannel
+        .invokeMethod<void>('logDiagnostic', message)
+        .catchError((Object _) {}));
+  }
 
   @override
   Future<String?> getPlatformVersion() async {
@@ -38,6 +55,7 @@ class MethodChannelZencilloRedeban extends ZencilloRedebanPlatform {
     int? montoBaseInc,
     int? baseDevolucion,
   }) async {
+    _diagnostic('request_started', 'compra');
     try {
       final arguments = <String, dynamic>{
         'amount': amount,
@@ -61,26 +79,17 @@ class MethodChannelZencilloRedeban extends ZencilloRedebanPlatform {
         arguments,
       );
 
-      if (response == null || response.trim().isEmpty) {
-        return const Result.err('No se recibió respuesta del método redeban');
-      }
-
-      final jsonString = limpiarJson(response);
-      final decoded = jsonDecode(jsonString);
-
-      if (decoded is! Map<String, dynamic>) {
-        return const Result.err('Respuesta con formato inválido.');
-      }
-
-      final operacion = RedebanResponse.fromJson(decoded);
-
-      return _evaluarRespuestaRedeban(operacion);
+      return _procesarRespuesta(response, 'compra');
     } on PlatformException catch (e) {
+      _diagnostic('platform_error', 'compra');
       return Result.err(e.message ?? 'Error de plataforma.');
-    } catch (e, stacktrace) {
-      log('REDEBAN PAYMENT FAILED ===> $e');
-      log('REDEBAN PAYMENT FAILED ===> $stacktrace');
-      return const Result.err('Algo falló!');
+    } catch (_) {
+      _diagnostic('classified', 'compra', {
+        'state': 'indeterminada',
+        'reason': 'processing_error',
+      });
+      return const Result.err(
+          'Resultado indeterminado: no se pudo procesar la respuesta. Verificar la operación.');
     }
   }
 
@@ -89,6 +98,7 @@ class MethodChannelZencilloRedeban extends ZencilloRedebanPlatform {
     required String numeroRecibo,
     required String claveSupervisor,
   }) async {
+    _diagnostic('request_started', 'anulacion');
     try {
       final response = await methodChannel.invokeMethod<String>(
         'redebanAnulacion',
@@ -98,51 +108,115 @@ class MethodChannelZencilloRedeban extends ZencilloRedebanPlatform {
         },
       );
 
-      if (response == null || response.trim().isEmpty) {
-        return const Result.err(
-          'No se recibió respuesta del método redebanAnulacion',
-        );
-      }
-
-      final jsonString = limpiarJson(response);
-      final decoded = jsonDecode(jsonString);
-
-      if (decoded is! Map<String, dynamic>) {
-        return const Result.err('Respuesta con formato inválido.');
-      }
-
-      final operacion = RedebanResponse.fromJson(decoded);
-
-      return _evaluarRespuestaRedeban(operacion);
+      return _procesarRespuesta(response, 'anulacion');
     } on PlatformException catch (e) {
+      _diagnostic('platform_error', 'anulacion');
       return Result.err(e.message ?? 'Error de plataforma.');
-    } catch (e, stacktrace) {
-      log('REDEBAN ANULACION FAILED ===> $e');
-      log('REDEBAN ANULACION FAILED ===> $stacktrace');
-      return const Result.err('Algo falló!');
+    } catch (_) {
+      _diagnostic('classified', 'anulacion', {
+        'state': 'indeterminada',
+        'reason': 'processing_error',
+      });
+      return const Result.err(
+          'Resultado indeterminado: no se pudo procesar la respuesta. Verificar la operación.');
     }
   }
 
-  /// Solo `Codigo_respuesta` == `00` se considera transacción aprobada.
+  Result<RedebanResponse, String> _procesarRespuesta(
+      String? response, String operation) {
+    if (response == null || response.trim().isEmpty) {
+      _diagnostic('classified', operation,
+          {'state': 'indeterminada', 'reason': 'empty_response'});
+      return const Result.err(
+          'Resultado indeterminado: no se recibió respuesta de Redeban. Verificar la operación.');
+    }
+    _diagnostic('response_received', operation, {'length': response.length});
+    dynamic decoded;
+    try {
+      // Preserve valid JSON, including dates, apostrophes and colons in values.
+      decoded = jsonDecode(response);
+    } on FormatException {
+      _diagnostic('json_normalization', operation);
+      try {
+        decoded = jsonDecode(limpiarJson(response));
+      } on FormatException {
+        _diagnostic('classified', operation,
+            {'state': 'indeterminada', 'reason': 'invalid_json'});
+        return const Result.err(
+            'Resultado indeterminado: respuesta con JSON inválido. Verificar la operación.');
+      }
+    }
+    if (decoded is! Map<String, dynamic>) {
+      _diagnostic('classified', operation,
+          {'state': 'indeterminada', 'reason': 'invalid_structure'});
+      return const Result.err(
+          'Resultado indeterminado: respuesta con formato inválido.');
+    }
+    // Keep the complete field inventory and types, never card data or credentials.
+    _diagnostic('response_fields', operation, {
+      'fields': decoded.map((key, value) => MapEntry(key, {
+            'type': value.runtimeType.toString(),
+            'present': value != null && value.toString().trim().isNotEmpty,
+          })),
+    });
+    return _evaluarRespuestaRedeban(
+        RedebanResponse.fromJson(decoded), operation);
+  }
+
+  /// Empty codes require confirmation and receipt as a local safeguard.
+  /// Redeban has not specified these as mandatory or sufficient fields.
   Result<RedebanResponse, String> _evaluarRespuestaRedeban(
     RedebanResponse operacion,
+    String operation,
   ) {
-    final codigo = operacion.codigoRespuesta.trim();
-
-    if (codigo == '00') {
-      return Result.ok(operacion);
-    }
-
+    final codigo = operacion.codigoRespuesta.trim().toUpperCase();
     final mensaje = operacion.mensajeError.trim();
-    if (mensaje.isNotEmpty) {
-      return Result.err(mensaje);
+    Result<RedebanResponse, String> finish(String state, String reason,
+        [String? error]) {
+      _diagnostic('classified', operation, {
+        'state': state,
+        'reason': reason,
+        'code': RegExp(r'^[A-Z0-9]{2}$').hasMatch(codigo)
+            ? codigo
+            : (codigo.isEmpty ? '' : '[invalid]'),
+        'hasErrorMessage': mensaje.isNotEmpty,
+        'hasConfirmation': operacion.numeroConfirmacion.trim().isNotEmpty,
+        'hasReceipt': operacion.numeroRecibo.trim().isNotEmpty,
+      });
+      return error == null ? Result.ok(operacion) : Result.err(error);
     }
 
-    if (codigo.isNotEmpty) {
-      return Result.err('Transacción rechazada (código $codigo).');
+    if (codigo == '86') {
+      return finish('cancelada', 'cancel_code',
+          mensaje.isNotEmpty ? mensaje : 'Transacción cancelada.');
     }
-
-    return const Result.err('Transacción rechazada.');
+    if (codigo == 'B1') {
+      return finish('pendiente', 'pending_code',
+          'Pago pendiente por aprobación. Verificar antes de reintentar.');
+    }
+    const erroresComunicacion = {'W1', 'W2', 'W4', 'W5', 'W6', 'W7', 'W8'};
+    if (erroresComunicacion.contains(codigo)) {
+      return finish('error_comunicacion', 'communication_code',
+          'Error de comunicación ($codigo). Verificar el resultado antes de reintentar.');
+    }
+    if (codigo == '00') {
+      return finish('aprobada', 'approved_code');
+    }
+    if (codigo.isEmpty) {
+      final tieneConfirmacion = operacion.numeroConfirmacion.trim().isNotEmpty;
+      final tieneRecibo = operacion.numeroRecibo.trim().isNotEmpty;
+      if (mensaje.isEmpty && tieneConfirmacion && tieneRecibo) {
+        return finish('aprobada', 'empty_code_with_confirmation_and_receipt');
+      }
+      return finish('indeterminada', 'insufficient_approval_data',
+          'Resultado indeterminado: respuesta sin código y sin datos suficientes de aprobación. Verificar la operación.');
+    }
+    return finish(
+        'rechazada',
+        'rejection_code',
+        mensaje.isNotEmpty
+            ? mensaje
+            : 'Transacción rechazada (código $codigo).');
   }
 
   String limpiarJson(String entrada) {
